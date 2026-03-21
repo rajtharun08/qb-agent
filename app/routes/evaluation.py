@@ -1,108 +1,100 @@
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter
 from pydantic import BaseModel
 from typing import Optional
-from app.services.evaluation_service import EvaluationService
-from app.services.audio_service import AudioService
+from ..services.evaluation_service import EvaluationService
 
 router = APIRouter()
 evaluation_service = EvaluationService()
-audio_service = AudioService()
-
-
-# ── Request models ─────────────────────────────────────────────────────────────
 
 class PassageRequest(BaseModel):
-    """Used for grammar, vocabulary, and structure evaluation."""
+    """Used for vocabulary and structure evaluation — passage only."""
     passage: str
 
 
-# ── Endpoints ──────────────────────────────────────────────────────────────────
+class PassageWithTranscriptRequest(BaseModel):
+    """Used for grammar, pronunciation and reading — needs transcribed text."""
+    passage: str
+    transcribed_text: str
+
+
+class ReadingEvaluationRequest(BaseModel):
+    """Used for reading evaluation — needs transcribed text + audio duration."""
+    passage: str
+    transcribed_text: str
+    audio_duration_seconds: float
+    min_wpm: Optional[int] = 140
+    max_wpm: Optional[int] = 170
 
 @router.post("/grammar")
-async def evaluate_grammar(request: PassageRequest):
+async def evaluate_grammar(request: PassageWithTranscriptRequest):
     """
     Tool 1 – Grammar Evaluation.
 
-    Evaluates grammar quality of the passage.
+    Compares candidate's transcribed speech against original passage.
+    Use POST /api/v1/audio/transcribe first to get the transcribed_text.
 
-    Body: { "passage": "string" }
+    Body:
+    {
+        "passage"         : "original passage text",
+        "transcribed_text": "transcript from /audio/transcribe"
+    }
     """
     print("EVAL_ROUTES: POST /grammar")
     return await evaluation_service.execute_evaluation(
         "grammar",
         passage=request.passage,
+        transcribed_text=request.transcribed_text,
     )
 
 
 @router.post("/pronunciation")
-async def evaluate_pronunciation(
-    passage: str = Form(...),
-    audio_file: UploadFile = File(...),
-):
+async def evaluate_pronunciation(request: PassageWithTranscriptRequest):
     """
     Tool 2 – Pronunciation Evaluation.
 
-    Accepts audio file + original passage.
-    Transcribes audio using Whisper, then evaluates how well
-    the candidate pronounced the passage.
+    Evaluates how well the candidate pronounced the passage.
+    Use POST /api/v1/audio/transcribe first to get the transcribed_text.
 
-    Form fields:
-        - passage    : original passage text
-        - audio_file : audio file upload (.mp3, .wav etc.)
+    Body:
+    {
+        "passage"         : "original passage text",
+        "transcribed_text": "transcript from /audio/transcribe"
+    }
     """
-    print("EVAL_ROUTES: POST /pronunciation — transcribing audio first...")
-
-    # Step 1: Transcribe audio using Whisper
-    transcript_data = await audio_service.transcribe_audio(audio_file)
-    transcribed_text = transcript_data.get("transcript", "")
-
-    print(f"EVAL_ROUTES: Transcription done — {len(transcribed_text.split())} words")
-
-    # Step 2: Evaluate pronunciation
+    print("EVAL_ROUTES: POST /pronunciation")
     return await evaluation_service.execute_evaluation(
         "pronunciation",
-        passage=passage,
-        transcribed_text=transcribed_text,
+        passage=request.passage,
+        transcribed_text=request.transcribed_text,
     )
 
 
 @router.post("/reading")
-async def evaluate_reading(
-    passage: str = Form(...),
-    audio_file: UploadFile = File(...),
-    min_wpm: int = Form(140),
-    max_wpm: int = Form(170),
-):
+async def evaluate_reading(request: ReadingEvaluationRequest):
     """
     Tool 3 – Reading Evaluation.
 
-    Accepts audio file + original passage.
-    Transcribes audio using Whisper, then evaluates reading quality.
-    Classifies candidate as Good Reader / Average Reader / Bad Reader.
+    Evaluates reading speed, fluency and classifies candidate as
+    Good Reader / Average Reader / Bad Reader.
+    Use POST /api/v1/audio/transcribe first to get transcribed_text and duration.
 
-    Form fields:
-        - passage    : original passage text
-        - audio_file : audio file upload (.mp3, .wav etc.)
-        - min_wpm    : minimum WPM (default 140)
-        - max_wpm    : maximum WPM (default 170)
+    Body:
+    {
+        "passage"               : "original passage text",
+        "transcribed_text"      : "transcript from /audio/transcribe",
+        "audio_duration_seconds": 45.0,
+        "min_wpm"               : 140,
+        "max_wpm"               : 170
+    }
     """
-    print("EVAL_ROUTES: POST /reading — transcribing audio first...")
-
-    # Step 1: Transcribe audio using Whisper
-    transcript_data = await audio_service.transcribe_audio(audio_file)
-    transcribed_text = transcript_data.get("transcript", "")
-    audio_duration_seconds = transcript_data.get("duration", 0.0)
-
-    print(f"EVAL_ROUTES: Transcription done — {len(transcribed_text.split())} words, {audio_duration_seconds}s")
-
-    # Step 2: Evaluate reading
+    print("EVAL_ROUTES: POST /reading")
     return await evaluation_service.execute_evaluation(
         "reading",
-        passage=passage,
-        transcribed_text=transcribed_text,
-        audio_duration_seconds=audio_duration_seconds,
-        min_wpm=min_wpm,
-        max_wpm=max_wpm,
+        passage=request.passage,
+        transcribed_text=request.transcribed_text,
+        audio_duration_seconds=request.audio_duration_seconds,
+        min_wpm=request.min_wpm,
+        max_wpm=request.max_wpm,
     )
 
 
@@ -111,9 +103,10 @@ async def evaluate_vocabulary(request: PassageRequest):
     """
     Tool 4 – Vocabulary Richness Analyzer.
 
-    Measures vocabulary diversity and richness using Type-Token Ratio (TTR).
+    Analyses vocabulary diversity of the passage using Type-Token Ratio (TTR).
+    No transcription needed — passage text only.
 
-    Body: { "passage": "string" }
+    Body: { "passage": "original passage text" }
     """
     print("EVAL_ROUTES: POST /vocabulary")
     return await evaluation_service.execute_evaluation(
@@ -128,8 +121,9 @@ async def evaluate_structure(request: PassageRequest):
     Tool 5 – Structure Validator.
 
     Validates sentence and paragraph structure of the passage.
+    No transcription needed — passage text only.
 
-    Body: { "passage": "string" }
+    Body: { "passage": "original passage text" }
     """
     print("EVAL_ROUTES: POST /structure")
     return await evaluation_service.execute_evaluation(

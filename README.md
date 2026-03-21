@@ -18,7 +18,8 @@ app/
 ├── routes/
 │   ├── admin.py                # Admin endpoints
 │   ├── evaluation.py           # Evaluation endpoints
-│   └── audio.py                # Audio transcription endpoint
+│   ├── audio.py                # Audio transcription endpoint
+│   └── passage.py              # Passage TTS audio endpoint
 ├── schemas/
 │   ├── admin_schemas.py        # Admin request/response models
 │   ├── evaluation_schemas.py   # Evaluation request/response models
@@ -26,19 +27,20 @@ app/
 ├── services/
 │   ├── admin_service.py        # Admin business logic + DB persistence
 │   ├── evaluation_service.py   # Evaluation business logic
-│   └── audio_service.py        # Whisper transcription service
+│   ├── audio_service.py        # Whisper transcription service
+│   └── tts_service.py          # OpenAI TTS audio generation service
 ├── tools/
-│   ├── grammar_tool.py                  # Generate grammar MCQs
-│   ├── comprehension_tool.py            # Generate comprehension passages
+│   ├── grammar_tool.py                   # Generate grammar MCQs
+│   ├── comprehension_tool.py             # Generate comprehension passages
 │   ├── validate_question_quality_tool.py # Validate and improve questions
-│   ├── grammar_evaluation_tool.py       # Evaluate grammar
-│   ├── pronunciation_evaluation_tool.py # Evaluate pronunciation
-│   ├── reading_evaluation_tool.py       # Evaluate reading + classify reader
-│   ├── vocabulary_evaluation_tool.py    # Analyse vocabulary richness
-│   └── structure_evaluation_tool.py     # Validate sentence structure
+│   ├── grammar_evaluation_tool.py        # Evaluate grammar
+│   ├── pronunciation_evaluation_tool.py  # Evaluate pronunciation
+│   ├── reading_evaluation_tool.py        # Evaluate reading + classify reader
+│   ├── vocabulary_evaluation_tool.py     # Analyse vocabulary richness
+│   └── structure_evaluation_tool.py      # Validate sentence structure
 └── db/
-|   ├── database.py             # SQLAlchemy engine + session
-|   └── repository.py           # DB insert functions
+    ├── database.py             # SQLAlchemy engine + session
+    └── repository.py           # DB insert functions
 main.py                         # FastAPI app entry point
 ```
 
@@ -46,7 +48,7 @@ main.py                         # FastAPI app entry point
 
 ## Setup
 
-###  Install dependencies
+### Install dependencies
 ```bash
 uv sync
 ```
@@ -65,17 +67,17 @@ LANGSMITH_API_KEY=your_langsmith_api_key_here
 LANGSMITH_PROJECT=your_project_name
 ```
 
-###  Create the database
+### Create the database
 ```bash
 psql -U postgres -c "CREATE DATABASE question_bank_db;"
 ```
 
-###  Initialise tables
+### Initialise tables
 ```bash
 uv run python init_db.py
 ```
 
-###  Run the server
+### Run the server
 ```bash
 uv run uvicorn app.main:app --reload
 ```
@@ -119,56 +121,26 @@ POST /api/v1/admin/qb/generate
 
 ---
 
-### Evaluation — `/api/v1/evaluation`
+### Passage — `/api/v1/passage`
 
-| Method | Endpoint | Description | Input Type |
-|--------|----------|-------------|------------|
-| POST | `/grammar` | Evaluate grammar quality | JSON |
-| POST | `/pronunciation` | Evaluate pronunciation | Form-data + Audio |
-| POST | `/reading` | Evaluate reading + classify reader | Form-data + Audio |
-| POST | `/vocabulary` | Analyse vocabulary richness | JSON |
-| POST | `/structure` | Validate sentence structure | JSON |
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/play` | Convert a saved passage to audio using TTS |
 
-#### Grammar Evaluation
 ```json
-POST /api/v1/evaluation/grammar
+POST /api/v1/passage/play
 {
-    "passage": "your passage text here"
+    "passage_id": 1
 }
 ```
 
-#### Pronunciation Evaluation
-```
-POST /api/v1/evaluation/pronunciation
-Form-data:
-    passage    → original passage text
-    audio_file → candidate's audio recording (.mp3, .wav)
-```
-
-#### Reading Evaluation
-```
-POST /api/v1/evaluation/reading
-Form-data:
-    passage    → original passage text
-    audio_file → candidate's audio recording (.mp3, .wav)
-    min_wpm    → 140 (default)
-    max_wpm    → 170 (default)
-```
-Returns: `Good Reader` / `Average Reader` / `Bad Reader`
-
-#### Vocabulary Analysis
+Response:
 ```json
-POST /api/v1/evaluation/vocabulary
 {
-    "passage": "your passage text here"
-}
-```
-
-#### Structure Validation
-```json
-POST /api/v1/evaluation/structure
-{
-    "passage": "your passage text here"
+    "message": "Passage audio generated successfully",
+    "passage_id": 1,
+    "passage_text": "...",
+    "audio_url": "audios/output/passage_1.mp3"
 }
 ```
 
@@ -184,12 +156,73 @@ POST /api/v1/evaluation/structure
 POST /api/v1/audio/transcribe
 Form-data:
     file → audio file (.mp3, .wav etc.)
+```
 
 Response:
+```json
 {
     "transcript": "transcribed text",
     "language": "en",
     "duration": 45.0
+}
+```
+
+---
+
+### Evaluation — `/api/v1/evaluation`
+
+| Method | Endpoint | Description | Needs Transcript? |
+|--------|----------|-------------|-------------------|
+| POST | `/grammar` | Evaluate grammar accuracy | ✅ Yes |
+| POST | `/pronunciation` | Evaluate pronunciation | ✅ Yes |
+| POST | `/reading` | Evaluate reading + classify reader | ✅ Yes |
+| POST | `/vocabulary` | Analyse vocabulary richness | ❌ No |
+| POST | `/structure` | Validate sentence structure | ❌ No |
+
+#### Grammar Evaluation
+```json
+POST /api/v1/evaluation/grammar
+{
+    "passage": "original passage text",
+    "transcribed_text": "transcript from /audio/transcribe"
+}
+```
+
+#### Pronunciation Evaluation
+```json
+POST /api/v1/evaluation/pronunciation
+{
+    "passage": "original passage text",
+    "transcribed_text": "transcript from /audio/transcribe"
+}
+```
+
+#### Reading Evaluation
+```json
+POST /api/v1/evaluation/reading
+{
+    "passage": "original passage text",
+    "transcribed_text": "transcript from /audio/transcribe",
+    "audio_duration_seconds": 45.0,
+    "min_wpm": 140,
+    "max_wpm": 170
+}
+```
+Returns: `Good Reader` / `Average Reader` / `Bad Reader`
+
+#### Vocabulary Analysis
+```json
+POST /api/v1/evaluation/vocabulary
+{
+    "passage": "original passage text"
+}
+```
+
+#### Structure Validation
+```json
+POST /api/v1/evaluation/structure
+{
+    "passage": "original passage text"
 }
 ```
 
@@ -214,52 +247,71 @@ POST /generate
 POST /evaluation/<type>
     → EvaluationService.execute_evaluation()
     → run_evaluation_agent()
-        → evaluate_grammar        (Tool 1)
-        → evaluate_pronunciation  (Tool 2) ← requires audio
-        → evaluate_reading        (Tool 3) ← requires audio
-        → analyze_vocabulary      (Tool 4)
-        → validate_structure      (Tool 5)
+        → evaluate_grammar        (Tool 1) ← passage + transcript
+        → evaluate_pronunciation  (Tool 2) ← passage + transcript
+        → evaluate_reading        (Tool 3) ← passage + transcript + duration
+        → analyze_vocabulary      (Tool 4) ← passage only
+        → validate_structure      (Tool 5) ← passage only
     → Return response
 ```
 
 ---
 
-## Recommended Test Flow
+## Complete Test Flow
 
-1. **Generate a passage:**
-   ```
-   POST /api/v1/admin/qb/generate
-   { "type": "comprehension", "topic": "climate change", "difficulty": "intermediate", "count": "3" }
-   ```
+**Step 1 — Generate a passage:**
+```json
+POST /api/v1/admin/qb/generate
+{
+    "type": "comprehension",
+    "topic": "climate change",
+    "difficulty": "intermediate",
+    "count": "3"
+}
+```
+Note down the `passage_id` from DB.
 
-2. **Copy the `passage_text` from the response**
+**Step 2 — Convert passage to audio:**
+```json
+POST /api/v1/passage/play
+{ "passage_id": 1 }
+```
+Listen to the generated audio.
 
-3. **Record yourself reading the passage aloud**
+**Step 3 — Record yourself reading the passage aloud**
 
-4. **Test reading evaluation:**
-   ```
-   POST /api/v1/evaluation/reading
-   form-data: passage + audio_file
-   ```
+**Step 4 — Transcribe your recording:**
+```
+POST /api/v1/audio/transcribe
+form-data: file → your recorded audio
+```
+Note down `transcript` and `duration` from response.
 
-5. **Test pronunciation evaluation:**
-   ```
-   POST /api/v1/evaluation/pronunciation
-   form-data: passage + audio_file
-   ```
+**Step 5 — Run evaluations:**
+```json
+POST /api/v1/evaluation/grammar
+{ "passage": "...", "transcribed_text": "..." }
 
-6. **Test grammar, vocabulary, structure:**
-   ```
-   POST /api/v1/evaluation/grammar     { "passage": "..." }
-   POST /api/v1/evaluation/vocabulary  { "passage": "..." }
-   POST /api/v1/evaluation/structure   { "passage": "..." }
-   ```
+POST /api/v1/evaluation/pronunciation
+{ "passage": "...", "transcribed_text": "..." }
+
+POST /api/v1/evaluation/reading
+{ "passage": "...", "transcribed_text": "...", "audio_duration_seconds": 45.0 }
+
+POST /api/v1/evaluation/vocabulary
+{ "passage": "..." }
+
+POST /api/v1/evaluation/structure
+{ "passage": "..." }
+```
 
 ---
 
 ## Assumptions
 
-- Reading and pronunciation evaluation require audio input — the passage text must be the same passage the candidate read aloud
-- Evaluation results are not persisted to DB — they are one-time assessments returned directly
+- Grammar, pronunciation and reading evaluation require transcribed text from `/audio/transcribe`
+- Vocabulary and structure evaluate the passage text directly — no audio needed
+- Evaluation results are not persisted to DB — they are one-time assessments
 - Admin-generated questions and passages are saved to PostgreSQL
 - Whisper `base` model is used for transcription — can be changed to `small`, `medium`, or `large` for better accuracy
+- TTS uses OpenAI `gpt-4o-mini-tts` model with `coral` voice

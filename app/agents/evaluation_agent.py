@@ -56,7 +56,7 @@ async def run_evaluation_agent(evaluation_type: str, **kwargs):
     Args:
         evaluation_type : "grammar" | "pronunciation" | "reading" | "vocabulary" | "structure"
         **kwargs:
-            - grammar      : passage (str)
+            - grammar      : passage (str), transcribed_text (str)
             - pronunciation: passage (str), transcribed_text (str)
             - reading      : passage (str), transcribed_text (str), audio_duration_seconds (float)
             - vocabulary   : passage (str)
@@ -71,10 +71,13 @@ async def run_evaluation_agent(evaluation_type: str, **kwargs):
     print("EVALUATION_AGENT: Agent built successfully, invoking now...")
 
     if evaluation_type == "grammar":
-        user_message = f"""Please evaluate the grammar of the following passage.
+        user_message = f"""Please evaluate the candidate's grammar.
 
-Passage:
+Original Passage:
 {kwargs.get('passage', '')}
+
+Candidate's Transcribed Text:
+{kwargs.get('transcribed_text', '')}
 
 Use the evaluate_grammar tool to perform the assessment."""
 
